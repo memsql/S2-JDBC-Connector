@@ -338,12 +338,13 @@ final class ShowMetaData {
   /**
    * Databases matching the catalog argument, following the same rules as the INFORMATION_SCHEMA
    * implementation: null (unless nullDatabaseMeansCurrent) or "%" matches every database, "" (or
-   * null with nullDatabaseMeansCurrent) matches the current database, anything else is a LIKE
-   * pattern.
+   * null with nullDatabaseMeansCurrent) matches the current database, an exact name (no {@code %}
+   * or {@code _}) uses equality, otherwise LIKE.
    */
   private List<String> databases(String catalog) throws SQLException {
     List<String> dbs = new ArrayList<>();
     String sql;
+    boolean exact = false;
     if ((catalog == null && !conf.nullDatabaseMeansCurrent()) || "%".equals(catalog)) {
       sql = "SHOW DATABASES";
     } else if (catalog == null || catalog.isEmpty()) {
@@ -353,12 +354,19 @@ final class ShowMetaData {
         return dbs;
       }
       sql = "SHOW DATABASES";
+    } else if (catalog.indexOf('%') == -1 && catalog.indexOf('_') == -1) {
+      // Exact name: SHOW ... LIKE would treat '\' as an escape, so list and compare with '='
+      exact = true;
+      sql = "SHOW DATABASES";
     } else {
       sql = "SHOW DATABASES LIKE '" + DatabaseMetaData.escapeString(catalog) + "'";
     }
     List<String[]> rows = query(sql);
     if (rows != null) {
-      for (String[] r : rows) dbs.add(r[0]);
+      for (String[] r : rows) {
+        if (exact && !r[0].equals(catalog)) continue;
+        dbs.add(r[0]);
+      }
     }
     return dbs;
   }
@@ -366,13 +374,28 @@ final class ShowMetaData {
   /** Tables of a database matching the pattern, as {name, SHOW FULL TABLES Table_type}. */
   private List<String[]> tables(String db, String tableNamePattern) throws SQLException {
     StringBuilder sb = new StringBuilder("SHOW FULL TABLES FROM ").append(quoteIdentifier(db));
-    if (tableNamePattern != null && !"%".equals(tableNamePattern)) {
+    boolean exact =
+        tableNamePattern != null
+            && !"%".equals(tableNamePattern)
+            && tableNamePattern.indexOf('%') == -1
+            && tableNamePattern.indexOf('_') == -1;
+    if (tableNamePattern != null && !"%".equals(tableNamePattern) && !exact) {
       sb.append(" LIKE '").append(DatabaseMetaData.escapeString(tableNamePattern)).append("'");
     }
+    // Exact name: avoid LIKE (backslash is an escape; case must follow table_name_case_sensitivity)
     List<String[]> rows = query(sb.toString());
     List<String[]> tables = new ArrayList<>();
     if (rows != null) {
-      for (String[] r : rows) tables.add(new String[] {r[0], r[1]});
+      boolean mixedCase = exact && connection.getTableNameCaseSensitivity();
+      for (String[] r : rows) {
+        if (exact
+            && !(mixedCase
+                ? r[0].equals(tableNamePattern)
+                : r[0].equalsIgnoreCase(tableNamePattern))) {
+          continue;
+        }
+        tables.add(new String[] {r[0], r[1]});
+      }
     }
     return tables;
   }
@@ -687,24 +710,27 @@ final class ShowMetaData {
     }
 
     static ColumnType parse(String columnType, String collation) {
-      String lower = columnType.trim().toLowerCase(Locale.ROOT);
-      int end = lower.length();
-      for (int i = 0; i < lower.length(); i++) {
-        char c = lower.charAt(i);
+      // Find '(' / ')' on the original string: toLowerCase is not length-preserving (e.g. U+0130
+      // İ → i + combining dot), so indexes from the lowercased form must not slice the original.
+      String trimmed = columnType.trim();
+      String lower = trimmed.toLowerCase(Locale.ROOT);
+      int end = trimmed.length();
+      for (int i = 0; i < trimmed.length(); i++) {
+        char c = trimmed.charAt(i);
         if (c == '(' || c == ' ') {
           end = i;
           break;
         }
       }
-      String dataType = lower.substring(0, end);
+      String dataType = trimmed.substring(0, end).toLowerCase(Locale.ROOT);
       boolean unsigned = lower.contains(" unsigned");
 
       // type arguments, e.g. "10,3" for decimal(10,3)
       String args = null;
-      int open = lower.indexOf('(');
-      int close = lower.lastIndexOf(')');
+      int open = trimmed.indexOf('(');
+      int close = trimmed.lastIndexOf(')');
       if (open == end && close > open) {
-        args = columnType.trim().substring(open + 1, close);
+        args = trimmed.substring(open + 1, close);
       }
 
       String charset = null;
@@ -814,10 +840,15 @@ final class ShowMetaData {
         case "bit":
           precision = firstNumber(args, 1L);
           break;
+        case "year":
+          // INFORMATION_SCHEMA.COLUMNS: NUMERIC_PRECISION=4, NUMERIC_SCALE=0
+          precision = 4L;
+          scale = 0L;
+          break;
         default:
           break;
       }
-      return new ColumnType(columnType.trim(), dataType, charset, charMax, octet, precision, scale);
+      return new ColumnType(trimmed, dataType, charset, charMax, octet, precision, scale);
     }
 
     private static long maxBytesPerChar(String charset) {
