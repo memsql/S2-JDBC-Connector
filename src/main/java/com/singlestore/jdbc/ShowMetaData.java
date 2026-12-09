@@ -814,6 +814,15 @@ final class ShowMetaData {
         case "bit":
           precision = firstNumber(args, 1L);
           break;
+        case "time":
+        case "datetime":
+        case "timestamp":
+          // fractional seconds precision; INFORMATION_SCHEMA.COLUMNS.NUMERIC_SCALE
+          scale = firstNumber(args, 0L);
+          break;
+        case "year":
+          scale = 0L;
+          break;
         default:
           break;
       }
