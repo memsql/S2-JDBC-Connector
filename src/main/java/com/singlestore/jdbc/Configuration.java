@@ -164,6 +164,7 @@ public class Configuration {
   private boolean tinyInt1isBit;
   private boolean transformedBitIsBoolean;
   private boolean yearIsDateType;
+  private boolean useInformationSchema;
   private boolean dumpQueriesOnException;
   private boolean includeThreadDumpInDeadlockExceptions;
 
@@ -323,6 +324,8 @@ public class Configuration {
     this.transformedBitIsBoolean =
         builder.transformedBitIsBoolean != null && builder.transformedBitIsBoolean;
     this.yearIsDateType = builder.yearIsDateType == null || builder.yearIsDateType;
+    this.useInformationSchema =
+        builder.useInformationSchema == null || builder.useInformationSchema;
   }
 
   private void initializeQueryConfig(Builder builder) {
@@ -533,6 +536,7 @@ public class Configuration {
             .tinyInt1isBit(this.tinyInt1isBit)
             .transformedBitIsBoolean(this.transformedBitIsBoolean)
             .yearIsDateType(this.yearIsDateType)
+            .useInformationSchema(this.useInformationSchema)
             .dumpQueriesOnException(this.dumpQueriesOnException)
             .includeThreadDumpInDeadlockExceptions(this.includeThreadDumpInDeadlockExceptions)
             .retriesAllDown(this.retriesAllDown)
@@ -1465,6 +1469,17 @@ public class Configuration {
   }
 
   /**
+   * Whether DatabaseMetaData methods read metadata from INFORMATION_SCHEMA. When false, {@code
+   * getTables}, {@code getColumns}, {@code getPrimaryKeys} and {@code getIndexInfo} use SHOW
+   * statements instead.
+   *
+   * @return true if DatabaseMetaData uses INFORMATION_SCHEMA
+   */
+  public boolean useInformationSchema() {
+    return useInformationSchema;
+  }
+
+  /**
    * Must query by logged on exception.
    *
    * @return dump queries on exception
@@ -2021,6 +2036,7 @@ public class Configuration {
 
     private Boolean transformedBitIsBoolean;
     private Boolean yearIsDateType;
+    private Boolean useInformationSchema;
     private Boolean dumpQueriesOnException;
     private Boolean includeThreadDumpInDeadlockExceptions;
 
@@ -2417,6 +2433,19 @@ public class Configuration {
 
     public Builder yearIsDateType(Boolean yearIsDateType) {
       this.yearIsDateType = yearIsDateType;
+      return this;
+    }
+
+    /**
+     * Whether DatabaseMetaData reads metadata from INFORMATION_SCHEMA (default true). When false,
+     * {@code getTables}, {@code getColumns}, {@code getPrimaryKeys} and {@code getIndexInfo} use
+     * SHOW statements instead.
+     *
+     * @param useInformationSchema use INFORMATION_SCHEMA for DatabaseMetaData
+     * @return this {@link Builder}
+     */
+    public Builder useInformationSchema(Boolean useInformationSchema) {
+      this.useInformationSchema = useInformationSchema;
       return this;
     }
 

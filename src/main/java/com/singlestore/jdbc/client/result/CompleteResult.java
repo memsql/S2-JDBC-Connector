@@ -12,6 +12,7 @@ import com.singlestore.jdbc.client.DataType;
 import com.singlestore.jdbc.client.util.ClosableLock;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
@@ -180,7 +181,7 @@ public class CompleteResult extends Result {
       for (int i = 0; i < rowData.length; i++) {
 
         if (rowData[i] != null) {
-          byte[] bb = rowData[i].getBytes();
+          byte[] bb = rowData[i].getBytes(StandardCharsets.UTF_8);
           int len = bb.length;
           if (len < 251) {
             baos.write((byte) len);

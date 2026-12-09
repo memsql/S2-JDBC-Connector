@@ -24,6 +24,7 @@ public class DatabaseMetaData implements java.sql.DatabaseMetaData {
   private final Configuration conf;
   private Version version;
   private Version singleStoreVersion;
+  private ShowMetaData showMetaData;
 
   /**
    * Constructor.
@@ -93,6 +94,14 @@ public class DatabaseMetaData implements java.sql.DatabaseMetaData {
   /** Is Vector type binary output. */
   private boolean isBinaryVectorOutputEnabled() {
     return isExtendedTypesSupported() && "BINARY".equalsIgnoreCase(conf.vectorTypeOutputFormat());
+  }
+
+  /** SHOW based implementation of metadata methods, used when useInformationSchema=false. */
+  private ShowMetaData showMetaData() {
+    if (showMetaData == null) {
+      showMetaData = new ShowMetaData(connection, conf);
+    }
+    return showMetaData;
   }
 
   private boolean isExtendedTypesSupported() {
@@ -544,6 +553,9 @@ public class DatabaseMetaData implements java.sql.DatabaseMetaData {
    * @throws SQLException if a database access error occurs
    */
   public ResultSet getPrimaryKeys(String catalog, String schema, String table) throws SQLException {
+    if (!conf.useInformationSchema()) {
+      return showMetaData().getPrimaryKeys(catalog, table);
+    }
     StringBuilder sb =
         new StringBuilder(
             "SELECT DISTINCT TABLE_SCHEMA TABLE_CAT, NULL TABLE_SCHEM, TABLE_NAME, COLUMN_NAME, SEQ_IN_INDEX KEY_SEQ, INDEX_NAME PK_NAME "
@@ -594,6 +606,9 @@ public class DatabaseMetaData implements java.sql.DatabaseMetaData {
   public ResultSet getTables(
       String catalog, String schemaPattern, String tableNamePattern, String[] types)
       throws SQLException {
+    if (!conf.useInformationSchema()) {
+      return showMetaData().getTables(catalog, tableNamePattern, types);
+    }
 
     // A FLAGS column was introduced to INFORMATION_SCHEMA.TABLES to distinguish between
     // TVFs and other table types in order to exclude them from SHOW TABLES.
@@ -739,6 +754,15 @@ public class DatabaseMetaData implements java.sql.DatabaseMetaData {
   public ResultSet getColumns(
       String catalog, String schemaPattern, String tableNamePattern, String columnNamePattern)
       throws SQLException {
+    if (!conf.useInformationSchema()) {
+      return showMetaData()
+          .getColumns(
+              catalog,
+              tableNamePattern,
+              columnNamePattern,
+              isExtendedTypesEnabled(),
+              isBinaryVectorOutputEnabled());
+    }
     String fullTypeColumnName = "COLUMN_TYPE";
 
     // A FLAGS column was introduced to information_schema.TABLES to distinguish between
@@ -3107,6 +3131,9 @@ public class DatabaseMetaData implements java.sql.DatabaseMetaData {
       throws SQLException {
     if (table == null) {
       throw new SQLException("'table' parameter must not be null");
+    }
+    if (!conf.useInformationSchema()) {
+      return showMetaData().getIndexInfo(catalog, table, unique);
     }
     StringBuilder sb =
         new StringBuilder(
